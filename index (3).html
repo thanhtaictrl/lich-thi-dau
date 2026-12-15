@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lịch thi đấu đội tuyển</title>
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--text:#1b1d1a;--muted:#6a6e68;--accent:#c8312b;--line:#e2e4de;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#131513;--card:#1d201c;--text:#ecede8;--muted:#9da19a;--accent:#ff6b63;--line:#2c302b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+.wrap{max-width:760px;margin:0 auto;padding:24px 16px 56px}
+h1{font-size:clamp(1.6rem,5vw,2.3rem);margin:8px 0 4px}
+.sub{color:var(--muted);margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+form{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+form .full{grid-column:1/-1}
+@media (max-width:520px){form{grid-template-columns:1fr}}
+label{display:flex;flex-direction:column;font-size:.82rem;color:var(--muted);gap:4px}
+input{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+button{font:inherit;cursor:pointer}
+.add{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:12px;font-weight:600}
+.add.alt{background:none;color:var(--accent);border:1px solid var(--accent)}
+.add:disabled{opacity:.5}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-size:.9rem;color:var(--muted)}
+.top span{overflow-wrap:anywhere}
+.out{background:none;border:1px solid var(--line);color:var(--text);border-radius:999px;padding:6px 14px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:16px 0 8px}
+.chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:6px 14px;font-size:.9rem}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.day{margin:20px 0 8px;font-weight:700;font-size:.95rem;color:var(--muted);text-transform:capitalize}
+.match{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.time{font-weight:700;min-width:52px;color:var(--accent)}
+.info{flex:1;min-width:0}
+.vs{font-weight:600;overflow-wrap:anywhere}
+.meta{font-size:.82rem;color:var(--muted)}
+.del{background:none;border:0;color:var(--muted);font-size:1.2rem;padding:4px 8px}
+.note{padding:12px;border-radius:10px;border:1px dashed var(--line);color:var(--muted);margin:12px 0;font-size:.9rem}
+.empty{text-align:center;color:var(--muted);padding:32px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>⚽ Lịch thi đấu đội tuyển</h1>
+<p class="sub">Đăng nhập để tạo lịch riêng của bạn. Người khác không xem được lịch của bạn.</p>
+<div id="status" class="note" hidden></div>
+
+<div id="authBox" class="card" hidden>
+<form id="af">
+<label class="full">Email<input id="em" type="email" required autocomplete="email"></label>
+<label class="full">Mật khẩu (ít nhất 6 ký tự)<input id="pw" type="password" required minlength="6" autocomplete="current-password"></label>
+<button class="add" id="login" type="submit">Đăng nhập</button>
+<button class="add alt" id="signup" type="button">Đăng ký tài khoản mới</button>
+<button class="add alt full" id="google" type="button">Đăng nhập bằng Google</button>
+<button class="out full" id="forgot" type="button">Quên mật khẩu?</button>
+</form>
+</div>
+
+<div id="app" hidden>
+<div class="top"><span id="who"></span><button class="out" id="logout" type="button">Đăng xuất</button></div>
+<div class="card">
+<form id="f">
+<label>Đội tuyển<input id="team" required maxlength="40" placeholder="VD: Việt Nam"></label>
+<label>Đối thủ<input id="opp" required maxlength="40" placeholder="VD: Thái Lan"></label>
+<label>Ngày giờ<input id="when" type="datetime-local" required></label>
+<label>Giải đấu<input id="comp" maxlength="60" placeholder="VD: AFF Cup"></label>
+<button class="add full" id="btn" type="submit" disabled>Thêm trận đấu</button>
+</form>
+</div>
+<div class="chips" id="chips"></div>
+<div id="list"></div>
+</div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+var firebaseConfig = {
+  apiKey: "AIzaSyAG7vNLaEiseWgDLOCXvGYXS7Mdxek2a4A",
+  authDomain: "lichlll.firebaseapp.com",
+  projectId: "lichlll",
+  storageBucket: "lichlll.firebasestorage.app",
+  messagingSenderId: "292184987662",
+  appId: "1:292184987662:web:d02508694bc75e5496045f"
+};
+
+(function(){
+var $=function(id){return document.getElementById(id)};
+var statusEl=$("status"), col=null, matches=[], filter="", unsub=null;
+function say(t){statusEl.textContent=t;statusEl.hidden=!t}
+
+firebase.initializeApp(firebaseConfig);
+var auth=firebase.auth(), db=firebase.firestore();
+
+function authErr(e){
+  if(e&&(e.code==="auth/popup-closed-by-user"||e.code==="auth/cancelled-popup-request"))return;
+  var m={
+    "auth/invalid-email":"Email không hợp lệ.",
+    "auth/email-already-in-use":"Email này đã được đăng ký. Hãy bấm Đăng nhập.",
+    "auth/weak-password":"Mật khẩu quá yếu, cần ít nhất 6 ký tự.",
+    "auth/invalid-credential":"Sai email hoặc mật khẩu.",
+    "auth/wrong-password":"Sai email hoặc mật khẩu.",
+    "auth/user-not-found":"Sai email hoặc mật khẩu.",
+    "auth/too-many-requests":"Thử quá nhiều lần, vui lòng đợi một lúc rồi thử lại.",
+    "auth/operation-not-allowed":"Chưa bật phương thức đăng nhập này trong Firebase Authentication.",
+    "auth/unauthorized-domain":"Tên miền của trang chưa được thêm vào Authorized domains trong Firebase.",
+    "auth/popup-blocked":"Trình duyệt đã chặn cửa sổ đăng nhập, hãy cho phép popup rồi thử lại.",
+    "auth/network-request-failed":"Lỗi mạng, hãy thử lại."
+  };
+  if(e&&e.code==="auth/unauthorized-domain"){
+    say("Firebase chưa cho phép tên miền này: "+location.hostname+" . Hãy thêm đúng tên miền đó vào Authentication > Settings > Authorized domains của dự án lichlll.");return;
+  }
+  say(m[e&&e.code]||"Không thực hiện được, vui lòng thử lại.");
+}
+
+$("af").addEventListener("submit",function(ev){
+  ev.preventDefault();say("");
+  auth.signInWithEmailAndPassword($("em").value.trim(),$("pw").value).catch(authErr);
+});
+$("signup").addEventListener("click",function(){
+  say("");
+  if(!$("af").reportValidity())return;
+  auth.createUserWithEmailAndPassword($("em").value.trim(),$("pw").value).catch(authErr);
+});
+$("logout").addEventListener("click",function(){auth.signOut()});
+$("google").addEventListener("click",function(){
+  say("");
+  auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(authErr);
+});
+$("forgot").addEventListener("click",function(){
+  say("");
+  var em=$("em");
+  if(!em.value.trim()||!em.checkValidity()){say("Nhập email của bạn vào ô Email trước, rồi bấm Quên mật khẩu.");return}
+  auth.sendPasswordResetEmail(em.value.trim()).then(function(){
+    say("Nếu email này đã đăng ký, bạn sẽ nhận được thư đặt lại mật khẩu. Hãy kiểm tra cả mục Spam.");
+  }).catch(authErr);
+});
+
+auth.onAuthStateChanged(function(u){
+  if(unsub){unsub();unsub=null}
+  matches=[];filter="";col=null;render();
+  if(!u){
+    $("authBox").hidden=false;$("app").hidden=true;$("pw").value="";say("");return;
+  }
+  $("authBox").hidden=true;$("app").hidden=false;
+  $("who").textContent=u.email||"";
+  col=db.collection("users").doc(u.uid).collection("matches");
+  $("btn").disabled=false;
+  say("Đang tải dữ liệu...");
+  unsub=col.onSnapshot(function(snap){
+    say("");
+    matches=snap.docs.map(function(d){var x=d.data();return{id:d.id,team:String(x.team||""),opp:String(x.opp||""),when:String(x.when||""),comp:String(x.comp||"")}})
+      .filter(function(m){return m.team&&m.when});
+    if(filter&&!matches.some(function(m){return m.team===filter}))filter="";
+    render();
+  },function(){say("Không đọc được dữ liệu. Kiểm tra lại luật (rules) của Firestore.")});
+});
+
+function fmtDay(s){try{return new Date(s).toLocaleDateString("vi-VN",{weekday:"long",day:"numeric",month:"numeric",year:"numeric"})}catch(e){return s.slice(0,10)}}
+function fmtTime(s){try{return new Date(s).toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"})}catch(e){return ""}}
+
+function renderChips(){
+  var teams={};matches.forEach(function(m){teams[m.team]=1});
+  var box=$("chips");box.textContent="";
+  var names=Object.keys(teams).sort();if(!names.length)return;
+  function mk(label,val){
+    var b=document.createElement("button");b.type="button";b.className="chip"+(filter===val?" on":"");
+    b.textContent=label;b.onclick=function(){filter=val;render()};box.appendChild(b);
+  }
+  mk("Tất cả","");names.forEach(function(n){mk(n,n)});
+}
+
+function render(){
+  renderChips();
+  var list=$("list");list.textContent="";
+  var shown=matches.filter(function(m){return !filter||m.team===filter}).sort(function(a,b){return a.when<b.when?-1:1});
+  if(!shown.length){
+    var e=document.createElement("div");e.className="empty";
+    e.textContent=col?"Chưa có trận nào. Hãy thêm trận đầu tiên!":"";list.appendChild(e);return;
+  }
+  var lastDay="";
+  shown.forEach(function(m){
+    var day=m.when.slice(0,10);
+    if(day!==lastDay){lastDay=day;var h=document.createElement("div");h.className="day";h.textContent=fmtDay(m.when);list.appendChild(h)}
+    var c=document.createElement("div");c.className="card match";
+    var t=document.createElement("div");t.className="time";t.textContent=fmtTime(m.when);
+    var i=document.createElement("div");i.className="info";
+    var v=document.createElement("div");v.className="vs";v.textContent=m.team+" vs "+m.opp;i.appendChild(v);
+    if(m.comp){var mt=document.createElement("div");mt.className="meta";mt.textContent=m.comp;i.appendChild(mt)}
+    var d=document.createElement("button");d.className="del";d.type="button";d.title="Xoá";d.textContent="✕";
+    d.onclick=function(){
+      if(!window.confirm("Xoá trận này?"))return;
+      col.doc(m.id).delete().catch(function(){say("Không xoá được trận này.")});
+    };
+    c.appendChild(t);c.appendChild(i);c.appendChild(d);list.appendChild(c);
+  });
+}
+
+$("f").addEventListener("submit",function(ev){
+  ev.preventDefault();if(!col)return;
+  var btn=$("btn");btn.disabled=true;
+  col.add({
+    team:$("team").value.trim(),opp:$("opp").value.trim(),
+    when:$("when").value,comp:$("comp").value.trim(),
+    createdAt:Date.now()
+  }).then(function(){
+    $("opp").value="";$("when").value="";$("comp").value="";say("");btn.disabled=false;
+  }).catch(function(){btn.disabled=false;say("Không thêm được trận. Kiểm tra luật (rules) của Firestore.")});
+});
+
+render();
+})();
+</script>
+</body>
+</html>
