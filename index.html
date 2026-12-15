@@ -10,6 +10,12 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
 .wrap{max-width:760px;margin:0 auto;padding:24px 16px 56px}
+  body.login{min-height:100vh;background:
+ radial-gradient(circle at 50% 30%,transparent 0 78px,rgba(255,255,255,.5) 78px 81px,transparent 81px),
+ repeating-linear-gradient(90deg,#1c7a3a 0 80px,#218444 80px 160px)}
+body.login h1,body.login .sub{color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.45)}
+body.login .note{background:var(--card)}
+body.login .card{box-shadow:0 10px 30px rgba(0,0,0,.35)}
 h1{font-size:clamp(1.6rem,5vw,2.3rem);margin:8px 0 4px}
 .sub{color:var(--muted);margin:0 0 20px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
@@ -39,7 +45,7 @@ button{font:inherit;cursor:pointer}
 .empty{text-align:center;color:var(--muted);padding:32px 0}
 </style>
 </head>
-<body>
+<body class="login">
 <div class="wrap">
 <h1>⚽ Lịch thi đấu đội tuyển</h1>
 <p class="sub">Đăng nhập để tạo lịch riêng của bạn. Người khác không xem được lịch của bạn.</p>
@@ -140,6 +146,7 @@ $("forgot").addEventListener("click",function(){
 auth.onAuthStateChanged(function(u){
   if(unsub){unsub();unsub=null}
   matches=[];filter="";col=null;render();
+  document.body.classList.toggle("login",!u);
   if(!u){
     $("authBox").hidden=false;$("app").hidden=true;$("pw").value="";say("");return;
   }
